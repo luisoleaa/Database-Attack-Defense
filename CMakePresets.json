@@ -28,6 +28,7 @@
       "name": "asan",
       "inherits": "debug",
       "cacheVariables": {
+        "EXPECT_SANITIZERS": "ON",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
       }
     },

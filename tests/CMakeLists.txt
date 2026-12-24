@@ -12,4 +12,10 @@ include(GoogleTest)
 
 add_executable(unit_tests smoke_test.cpp)
 target_link_libraries(unit_tests PRIVATE project_warnings GTest::gtest_main)
+# Set by the asan preset. Keyed on the preset, not on the compiler flags, so
+# removing the flags makes these tests fail instead of silently disappearing.
+if(EXPECT_SANITIZERS)
+    target_sources(unit_tests PRIVATE sanitizer_test.cpp)
+endif()
+
 gtest_discover_tests(unit_tests)
