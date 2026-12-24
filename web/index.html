@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raft demo: toolchain check</title>
+</head>
+<body>
+  <h1>Toolchain check</h1>
+  <pre id="output">Loading...</pre>
+  <script>
+    // Emscripten reads this object and sends each line of std::cout to print().
+    var Module = {
+      print: (line) => { document.getElementById("output").textContent = line; },
+    };
+  </script>
+  <script src="hello.js"></script>
+</body>
+</html>

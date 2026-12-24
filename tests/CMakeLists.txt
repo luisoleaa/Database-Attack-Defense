@@ -1,0 +1,15 @@
+include(FetchContent)
+# Pinned to the exact commit of v1.18.0, so a moved tag cannot change the build.
+FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG 063de7e9578f82b369302001269680b4b1553359
+    SYSTEM
+)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+include(GoogleTest)
+
+add_executable(unit_tests smoke_test.cpp)
+target_link_libraries(unit_tests PRIVATE project_warnings GTest::gtest_main)
+gtest_discover_tests(unit_tests)
