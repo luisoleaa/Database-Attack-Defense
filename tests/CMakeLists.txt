@@ -19,12 +19,16 @@ add_executable(unit_tests
     simulator_test.cpp
     kv_test.cpp
     linearizability_test.cpp
+    wire_test.cpp
+    wal_test.cpp
+    protocol_test.cpp
 )
-target_link_libraries(unit_tests PRIVATE sim project_warnings GTest::gtest_main)
+target_link_libraries(unit_tests PRIVATE sim node_network storage wire project_warnings GTest::gtest_main)
 # Set by the asan preset. Keyed on the preset, not on the compiler flags, so
 # removing the flags makes these tests fail instead of silently disappearing.
 if(EXPECT_SANITIZERS)
     target_sources(unit_tests PRIVATE sanitizer_test.cpp)
 endif()
 
-gtest_discover_tests(unit_tests)
+# PRE_TEST: list the tests when ctest runs, not during the build.
+gtest_discover_tests(unit_tests DISCOVERY_MODE PRE_TEST)

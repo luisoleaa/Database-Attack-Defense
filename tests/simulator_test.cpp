@@ -1,8 +1,8 @@
-#include "sim/seed_run.h"
-
 #include <gtest/gtest.h>
 
 #include <sstream>
+
+#include "sim/seed_run.h"
 
 namespace sim {
 
@@ -29,10 +29,15 @@ TEST(Simulator, SeedsThatOnceFailedNowPass) {
 }
 
 // The full 10,000 seeds run in the fuzz program. This smaller set also runs under
-// the sanitizers.
-TEST(Simulator, SeedsPassAndFaultsReallyHappen) {
+// the sanitizers. It is split into parts so that ctest can run them side by side.
+class SimulatorSeeds : public testing::TestWithParam<std::uint64_t> {};
+INSTANTIATE_TEST_SUITE_P(Parts, SimulatorSeeds, testing::Range<std::uint64_t>(0, 8));
+
+TEST_P(SimulatorSeeds, PassAndFaultsReallyHappen) {
     Stats total;
-    for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+    constexpr std::uint64_t part_size = 25;
+    const std::uint64_t first = GetParam() * part_size + 1;
+    for (std::uint64_t seed = first; seed < first + part_size; ++seed) {
         const RunResult result = run_seed(seed);
         EXPECT_FALSE(result.failure.has_value()) << "seed " << seed << ": " << *result.failure;
         EXPECT_GT(result.stats.committed, 0U) << "seed " << seed;
