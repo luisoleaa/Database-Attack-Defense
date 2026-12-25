@@ -3,17 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Raft demo: toolchain check</title>
+  <title>Raft: a database that survives crashes</title>
+  <meta name="description" content="Crash nodes and cut the network in a simulated five-node database, and watch it recover without losing data.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Toolchain check</h1>
-  <pre id="output">Loading...</pre>
-  <script>
-    // Emscripten reads this object and sends each line of std::cout to print().
-    var Module = {
-      print: (line) => { document.getElementById("output").textContent = line; },
-    };
-  </script>
-  <script src="hello.js"></script>
+  <header>
+    <h1>Five copies of one database</h1>
+    <p>They agree on every write by majority vote. Crash two and it keeps working. Crash three and it
+      refuses to answer, because it can no longer be sure.</p>
+  </header>
+
+  <main>
+    <section class="stage" aria-label="Cluster">
+      <div class="story" id="story" aria-live="polite">
+        <p id="story-text"></p>
+        <div class="row">
+          <button type="button" id="story-next" class="primary">Next</button>
+          <button type="button" id="story-exit">Exit</button>
+        </div>
+      </div>
+      <svg id="ring" viewBox="0 0 400 372" role="group" aria-label="Five nodes in a ring"></svg>
+      <p class="status" id="status" aria-live="polite"></p>
+      <div class="row playback">
+        <button type="button" id="pause">Pause</button>
+        <button type="button" id="step">Step</button>
+        <label>Speed <input type="range" id="speed" min="0" max="4" step="1" value="2"></label>
+      </div>
+    </section>
+
+    <section class="logs" aria-label="Logs">
+      <h2>What each node has on disk</h2>
+      <p class="hint">Colour shows the term, which goes up with each election.
+        <span class="cell sample committed">solid</span> is committed and can never be lost.
+        <span class="cell sample">outlined</span> is not known to be committed yet.
+        (start) is the empty entry each new leader adds.</p>
+      <div id="logs"></div>
+    </section>
+
+    <section class="controls" aria-label="Controls">
+      <div id="play-controls">
+        <fieldset>
+          <legend>Tapping a node</legend>
+          <div class="choice">
+            <label><input type="radio" name="tap" value="crash" checked><span>crashes it</span></label>
+            <label><input type="radio" name="tap" value="cut"><span>cuts it off</span></label>
+          </div>
+          <button type="button" id="repair">Repair everything</button>
+        </fieldset>
+        <form id="write">
+          <fieldset>
+            <legend>Use the database</legend>
+            <div class="row">
+              <label>Key <input id="key" value="x" maxlength="6" required autocomplete="off" autocapitalize="off"></label>
+              <label>Value <input id="value" value="1" maxlength="6" required autocomplete="off" autocapitalize="off"></label>
+            </div>
+            <div class="row">
+              <button type="submit" class="primary">Write</button>
+              <button type="button" id="read">Read</button>
+            </div>
+          </fieldset>
+        </form>
+      </div>
+      <div class="requests">
+        <h2>Requests</h2>
+        <ol id="requests"></ol>
+      </div>
+      <fieldset>
+        <legend>Guided stories</legend>
+        <div class="stack">
+          <button type="button" data-story="kill">Kill the leader</button>
+          <button type="button" data-story="isolate">Isolate the leader</button>
+          <button type="button" data-story="majority">Lose the majority</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Chaos</legend>
+        <p class="hint">Random crashes, network splits and lost messages, all decided by one seed.
+          The same seed always gives the same run.</p>
+        <div class="row">
+          <label>Seed <input id="seed" type="number" min="0" max="4294967295" step="1" value="7" inputmode="numeric"></label>
+          <button type="button" id="chaos" class="primary">Run chaos</button>
+        </div>
+        <div class="row">
+          <button type="button" id="random-chaos">Random seed</button>
+          <button type="button" id="share">Copy link</button>
+          <button type="button" id="leave-chaos">Back to manual</button>
+        </div>
+      </fieldset>
+    </section>
+  </main>
+
+  <footer>
+    <p>This is a simulated cluster. The Raft code is C++ compiled to WebAssembly, and it is the same
+      code the tests attack with thousands of random failures.</p>
+  </footer>
+  <script src="demo.js"></script>
+  <script src="cluster.js"></script>
 </body>
 </html>

@@ -29,18 +29,27 @@ class DelayQueue {
         return std::move(items_.extract(items_.begin()).mapped());
     }
 
+    // Everything still waiting, as {{arrival time, sequence}, item} pairs.
+    const auto& items() const { return items_; }
+
   private:
     std::map<std::pair<std::uint64_t, std::uint64_t>, T> items_;
     std::uint64_t next_sequence_ = 0;
 };
 
+struct Flight {
+    raft::Message message;
+    std::uint64_t sent_at = 0;
+};
+
 // Messages in flight, plus which nodes can currently reach each other.
 class Network {
   public:
-    void send(raft::Message message, std::uint64_t deliver_at) {
-        in_flight_.add(std::move(message), deliver_at);
+    void send(raft::Message message, std::uint64_t now, std::uint64_t deliver_at) {
+        in_flight_.add({std::move(message), now}, deliver_at);
     }
-    std::optional<raft::Message> take_due(std::uint64_t now) { return in_flight_.take_due(now); }
+    std::optional<Flight> take_due(std::uint64_t now) { return in_flight_.take_due(now); }
+    const DelayQueue<Flight>& in_flight() const { return in_flight_; }
 
     // Nodes in `group` can only talk to each other, and so can the rest.
     void partition(std::set<raft::NodeId> group) { group_ = std::move(group); }
@@ -50,7 +59,7 @@ class Network {
     }
 
   private:
-    DelayQueue<raft::Message> in_flight_;
+    DelayQueue<Flight> in_flight_;
     std::set<raft::NodeId> group_;
 };
 

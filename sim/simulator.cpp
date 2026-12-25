@@ -10,47 +10,55 @@ namespace sim {
 namespace {
 
 constexpr raft::NodeId cluster_size = 5;
-constexpr std::uint64_t fault_rounds = 500;
-constexpr std::uint64_t recovery_rounds = 1000;
 constexpr std::uint64_t longest_delay = 150;
-constexpr std::uint64_t settle_rounds = 100;
-constexpr kv::ClientId client_count = 5;
+
+// Every seed gets its own mix of faults.
+Settings random_settings(raft::Random& random) {
+    Settings settings;
+    Faults& faults = settings.faults;
+    faults.drop = random.between(0, 300);
+    faults.duplicate = random.between(0, 200);
+    faults.max_delay = random.between(1, 15);
+    faults.very_late = random.between(0, 20);
+    faults.slow_clock = random.between(0, 200);
+    faults.crash = random.between(0, 5);
+    faults.restart = random.between(10, 100);
+    faults.partition = random.between(0, 20);
+    faults.heal = random.between(10, 50);
+    settings.max_entries_per_append = random.between(1, 8);  // Small, to split up logs.
+    return settings;
+}
 
 }  // namespace
 
-Simulator::Simulator(std::uint64_t seed, std::ostream* trace_output)
+Simulator::Simulator(std::uint64_t seed, std::ostream* trace_output,
+                     const std::optional<Settings>& settings)
     : random_(seed), trace_(trace_output), invariants_(disks_) {
-    faults_.drop = random_.between(0, 300);
-    faults_.duplicate = random_.between(0, 200);
-    faults_.max_delay = random_.between(1, 15);
-    faults_.very_late = random_.between(0, 20);
-    faults_.slow_clock = random_.between(0, 200);
-    faults_.crash = random_.between(0, 5);
-    faults_.restart = random_.between(10, 100);
-    faults_.partition = random_.between(0, 20);
-    faults_.heal = random_.between(10, 50);
-    max_entries_per_append_ = random_.between(1, 8);
+    settings_ = settings ? *settings : random_settings(random_);
     for (raft::NodeId id = 1; id <= cluster_size; ++id) {
         disks_[id];  // Creates an empty disk.
     }
     for (raft::NodeId id = 1; id <= cluster_size; ++id) {
         restart(id);
     }
+    const bool automatic = settings_.automatic_clients > 0;
+    const kv::ClientId client_count = automatic ? settings_.automatic_clients : 1;
     for (kv::ClientId id = 1; id <= client_count; ++id) {
-        clients_.emplace_back(id, cluster_size);
+        clients_.emplace_back(id, cluster_size, automatic, settings_.client_retry_interval);
     }
 }
 
 void Simulator::round() {
     ++now_;
     for (auto& [id, node] : nodes_) {
-        if (!node && chance(faults_.restart)) {
+        if (!node && chance(settings_.faults.restart)) {
             restart(id);
         }
     }
     change_partition();
 
-    while (const std::optional<raft::Message> message = network_.take_due(now_)) {
+    while (const std::optional<Flight> flight = network_.take_due(now_)) {
+        const raft::Message* message = &flight->message;
         std::optional<raft::Node>& target = nodes_.at(message->to);
         if (!target || !network_.connected(message->from, message->to)) {
             trace_.message(now_, "lost", *message);
@@ -61,7 +69,7 @@ void Simulator::round() {
     }
 
     for (auto& [id, node] : nodes_) {
-        if (node && !chance(faults_.slow_clock)) {
+        if (node && !chance(settings_.faults.slow_clock)) {
             handle_output(id, node->tick());
         }
     }
@@ -71,7 +79,7 @@ void Simulator::round() {
 
 void Simulator::end_faults() {
     trace_.event(now_, "faults end", {});
-    faults_ = Faults{};
+    settings_.faults = Faults{};
     network_.heal();
     partitioned_ = false;
     for (auto& [id, node] : nodes_) {
@@ -93,15 +101,7 @@ void Simulator::run_clients() {
             case Client::Action::Nothing:
                 break;
             case Client::Action::Start:
-                client.set_history_index(history_.size());
-                history_.push_back(
-                    {client.command(), ++history_clock_, std::nullopt, std::nullopt});
-                trace_.event(now_, "client starts",
-                             {{"client", client.id()},
-                              {"request", client.command().request},
-                              {"operation", static_cast<std::uint64_t>(client.command().operation)},
-                              {"started", history_clock_}});
-                send_request(client);
+                start_request(client);
                 break;
             case Client::Action::Retry:
                 send_request(client);
@@ -110,15 +110,32 @@ void Simulator::run_clients() {
     }
 }
 
+void Simulator::start_request(Client& client) {
+    client.set_history_index(history_.size());
+    history_.push_back({client.command(), ++history_clock_, std::nullopt, std::nullopt});
+    trace_.event(now_, "client starts",
+                 {{"client", client.id()},
+                  {"request", client.command().request},
+                  {"operation", static_cast<std::uint64_t>(client.command().operation)},
+                  {"started", history_clock_}});
+    send_request(client);
+}
+
+void Simulator::submit(kv::Operation operation, std::string key, std::string value) {
+    Client& client = clients_.front();
+    client.start({client.id(), 0, operation, std::move(key), std::move(value), std::nullopt});
+    start_request(client);
+}
+
 // Client traffic can be lost, repeated and delayed like any other. Partitions do not
 // affect it, so clients can still reach an isolated leader and try to fool it.
 void Simulator::send_request(const Client& client) {
-    if (chance(faults_.drop)) {
+    if (chance(settings_.faults.drop)) {
         return;
     }
     const Request request{client.target(), client.command()};
     requests_.add(request, now_ + random_delay());
-    if (chance(faults_.duplicate)) {
+    if (chance(settings_.faults.duplicate)) {
         requests_.add(request, now_ + random_delay());
     }
 }
@@ -144,11 +161,11 @@ void Simulator::handle_request(const Request& request) {
 }
 
 void Simulator::send_response(const Response& response) {
-    if (chance(faults_.drop)) {
+    if (chance(settings_.faults.drop)) {
         return;
     }
     responses_.add(response, now_ + random_delay());
-    if (chance(faults_.duplicate)) {
+    if (chance(settings_.faults.duplicate)) {
         responses_.add(response, now_ + random_delay());
     }
 }
@@ -210,11 +227,11 @@ bool Simulator::chance(std::uint64_t out_of_1000) {
 }
 
 void Simulator::change_partition() {
-    if (partitioned_ && chance(faults_.heal)) {
+    if (partitioned_ && chance(settings_.faults.heal)) {
         network_.heal();
         partitioned_ = false;
         trace_.event(now_, "heal", {});
-    } else if (chance(faults_.partition)) {
+    } else if (chance(settings_.faults.partition)) {
         // Each node picks a side at random.
         std::set<raft::NodeId> group;
         Trace::Fields fields;
@@ -236,7 +253,7 @@ void Simulator::change_partition() {
 void Simulator::handle_output(raft::NodeId id, const raft::Output& output) {
     enum class CrashPoint { BeforeWrite, BeforeSync, BeforeSend, WhileSending, Never };
     CrashPoint crash_point = CrashPoint::Never;
-    if (chance(faults_.crash)) {
+    if (chance(settings_.faults.crash)) {
         crash_point = static_cast<CrashPoint>(random_.between(0, 3));
     }
 
@@ -307,26 +324,29 @@ void Simulator::handle_output(raft::NodeId id, const raft::Output& output) {
 }
 
 void Simulator::send(const raft::Message& message) {
-    if (chance(faults_.drop)) {
+    if (chance(settings_.faults.drop)) {
         ++stats_.dropped;
         trace_.message(now_, "drop", message);
         return;
     }
-    network_.send(message, now_ + random_delay());
-    if (chance(faults_.duplicate)) {
+    network_.send(message, now_, now_ + random_delay());
+    if (chance(settings_.faults.duplicate)) {
         ++stats_.duplicated;
-        network_.send(message, now_ + random_delay());
+        network_.send(message, now_, now_ + random_delay());
     }
 }
 
 std::uint64_t Simulator::random_delay() {
-    if (chance(faults_.very_late)) {
+    if (chance(settings_.faults.very_late)) {
         return random_.between(1, longest_delay);
     }
-    return random_.between(1, faults_.max_delay);
+    return random_.between(settings_.faults.min_delay, settings_.faults.max_delay);
 }
 
 void Simulator::crash(raft::NodeId id) {
+    if (!nodes_.at(id)) {
+        return;
+    }
     ++stats_.crashes;
     trace_.event(now_, "crash", {{"node", id}});
     disks_.at(id).crash();
@@ -334,11 +354,17 @@ void Simulator::crash(raft::NodeId id) {
 }
 
 void Simulator::restart(raft::NodeId id) {
+    if (nodes_[id]) {
+        return;
+    }
     trace_.event(now_, "start", {{"node", id}});
     raft::Config config;
     config.id = id;
     config.seed = random_.next();
-    config.max_entries_per_append = max_entries_per_append_;
+    config.heartbeat_interval = settings_.heartbeat_interval;
+    config.election_timeout_min = settings_.election_timeout_min;
+    config.election_timeout_max = settings_.election_timeout_max;
+    config.max_entries_per_append = settings_.max_entries_per_append;
     for (const auto& [other, disk] : disks_) {
         if (other != id) {
             config.peers.push_back(other);
@@ -349,45 +375,6 @@ void Simulator::restart(raft::NodeId id) {
     applied_[id].clear();
     replicas_[id] = kv::Replica{};
     invariants_.restarted(id);
-}
-
-RunResult run_seed(std::uint64_t seed, std::ostream* trace_output) {
-    Simulator simulator(seed, trace_output);
-    RunResult result;
-    try {
-        for (std::uint64_t i = 0; i < fault_rounds; ++i) {
-            simulator.round();
-            ++result.rounds;
-        }
-        simulator.end_faults();
-        // Liveness: once faults stop, a new write must reach every node. Offer it again
-        // now and then, because the first leader we ask may be an outdated one.
-        const std::string final_command =
-            kv::encode({0, 1, kv::Operation::Set, "recovered", "yes", std::nullopt});
-        bool recovered = false;
-        for (std::uint64_t i = 0; i < recovery_rounds && !recovered; ++i) {
-            if (i % 50 == 0) {
-                simulator.propose(final_command);
-            }
-            simulator.round();
-            ++result.rounds;
-            recovered = simulator.applied_everywhere(final_command);
-        }
-        raft::require(recovered, "cluster did not recover after faults stopped");
-        // Let clients look around for a while, so that a lost write gets noticed.
-        for (std::uint64_t i = 0; i < settle_rounds; ++i) {
-            simulator.round();
-            ++result.rounds;
-        }
-        if (const std::optional<std::string> key = check::find_violation(simulator.history())) {
-            result.failure = "history is not linearizable for key " + *key;
-        }
-    } catch (const std::logic_error& error) {
-        result.failure = error.what();
-    }
-    result.trace_hash = simulator.trace_hash();
-    result.stats = simulator.stats();
-    return result;
 }
 
 }  // namespace sim

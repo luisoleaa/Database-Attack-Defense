@@ -44,3 +44,20 @@ jobs:
           ./build/release/apps/fuzz/fuzz --seed 42 --trace > second.txt
           wc -l first.txt
           cmp first.txt second.txt
+
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Emscripten
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          git clone --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.5
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.5
+      - name: Build the page
+        run: |
+          export EMSDK="$RUNNER_TEMP/emsdk"
+          cmake --preset wasm && cmake --build --preset wasm
+          ls -l build/wasm/web

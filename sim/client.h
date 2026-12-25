@@ -30,7 +30,15 @@ class Client {
   public:
     enum class Action { Nothing, Start, Retry };
 
-    Client(kv::ClientId id, raft::NodeId cluster_size) : id_(id), cluster_size_(cluster_size) {}
+    // An automatic client makes up its own requests, and gives up on slow ones.
+    Client(kv::ClientId id, raft::NodeId cluster_size, bool automatic, std::uint64_t retry_interval)
+        : id_(id),
+          cluster_size_(cluster_size),
+          automatic_(automatic),
+          retry_interval_(retry_interval) {}
+
+    // Starts a request. If one is still waiting, the client gives up on it.
+    void start(kv::Command command);
 
     // One round passes. Start and Retry mean: send command() to target().
     Action tick(raft::Random& random);
@@ -51,10 +59,12 @@ class Client {
     void set_history_index(std::size_t index) { history_index_ = index; }
 
   private:
-    void choose_command(raft::Random& random);
+    kv::Command choose_command(raft::Random& random);
 
     kv::ClientId id_;
     raft::NodeId cluster_size_;
+    bool automatic_;
+    std::uint64_t retry_interval_;
     bool waiting_ = false;
     std::uint64_t rounds_waited_ = 0;
     raft::NodeId target_ = 1;

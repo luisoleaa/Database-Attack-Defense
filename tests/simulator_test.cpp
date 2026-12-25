@@ -1,4 +1,4 @@
-#include "sim/simulator.h"
+#include "sim/seed_run.h"
 
 #include <gtest/gtest.h>
 

@@ -12,7 +12,7 @@
 #include <system_error>
 #include <vector>
 
-#include "sim/simulator.h"
+#include "sim/seed_run.h"
 
 namespace {
 
