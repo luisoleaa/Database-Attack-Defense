@@ -20,12 +20,14 @@ cd "$copy"
 cmake --preset release "-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$deps/googletest-src" \
     "-DFETCHCONTENT_SOURCE_DIR_ASIO=$deps/asio-src" >/dev/null || exit 2
 
-# Runs a command and sets $verdict. Only a real test failure counts as caught.
+# Runs a command and sets $verdict. Some bugs make nodes send messages forever, which
+# would use up all memory, so both time and memory are limited. Working code needs about
+# 10 seconds and little memory, and the "no bug" run below checks that it fits.
 judge() {
-    timeout 300 "$@" >output.txt 2>&1
+    (ulimit -v 4000000 2>/dev/null; exec timeout -k 5 60 "$@") >output.txt 2>&1
     case $? in
         0) verdict=missed ;;
-        124) verdict=caught ;;   # Stuck forever.
+        124 | 137) verdict=stuck ;;   # Never finished, which is also noticed.
         126 | 127) echo "cannot run $1"; exit 2 ;;
         *) verdict=caught ;;
     esac
