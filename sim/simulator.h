@@ -22,6 +22,7 @@ struct Faults {
     std::uint64_t drop = 0;        // Per message.
     std::uint64_t duplicate = 0;   // Per message.
     std::uint64_t max_delay = 1;   // In rounds, not a chance. Random delays reorder messages.
+    std::uint64_t very_late = 0;   // Per message: takes up to 150 rounds, spanning several terms.
     std::uint64_t slow_clock = 0;  // Per node per round: the node misses a tick.
     std::uint64_t crash = 0;       // Per input a node handles.
     std::uint64_t restart = 0;     // Per crashed node per round.
@@ -68,6 +69,7 @@ class Simulator {
     void change_partition();
     void handle_output(raft::NodeId id, const raft::Output& output);
     void send(const raft::Message& message);
+    std::uint64_t random_delay();
     void crash(raft::NodeId id);
     void restart(raft::NodeId id);
 

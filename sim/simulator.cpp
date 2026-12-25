@@ -12,6 +12,7 @@ namespace {
 constexpr raft::NodeId cluster_size = 5;
 constexpr std::uint64_t fault_rounds = 500;
 constexpr std::uint64_t recovery_rounds = 1000;
+constexpr std::uint64_t longest_delay = 150;
 constexpr std::uint64_t command_chance = 200;  // Out of 1000, per round.
 
 }  // namespace
@@ -21,6 +22,7 @@ Simulator::Simulator(std::uint64_t seed, std::ostream* trace_output)
     faults_.drop = random_.between(0, 300);
     faults_.duplicate = random_.between(0, 200);
     faults_.max_delay = random_.between(1, 15);
+    faults_.very_late = random_.between(0, 20);
     faults_.slow_clock = random_.between(0, 200);
     faults_.crash = random_.between(0, 5);
     faults_.restart = random_.between(10, 100);
@@ -206,11 +208,18 @@ void Simulator::send(const raft::Message& message) {
         trace_.message(now_, "drop", message);
         return;
     }
-    network_.send(message, now_ + random_.between(1, faults_.max_delay));
+    network_.send(message, now_ + random_delay());
     if (chance(faults_.duplicate)) {
         ++stats_.duplicated;
-        network_.send(message, now_ + random_.between(1, faults_.max_delay));
+        network_.send(message, now_ + random_delay());
     }
+}
+
+std::uint64_t Simulator::random_delay() {
+    if (chance(faults_.very_late)) {
+        return random_.between(1, longest_delay);
+    }
+    return random_.between(1, faults_.max_delay);
 }
 
 void Simulator::crash(raft::NodeId id) {
