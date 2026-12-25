@@ -14,6 +14,7 @@ add_executable(unit_tests
     smoke_test.cpp
     random_test.cpp
     election_test.cpp
+    replication_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE raft project_warnings GTest::gtest_main)
 # Set by the asan preset. Keyed on the preset, not on the compiler flags, so

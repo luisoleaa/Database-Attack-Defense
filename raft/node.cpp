@@ -1,5 +1,6 @@
 #include "raft/node.h"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -42,6 +43,16 @@ Output Node::step(const Message& message) {
     // handle() overload. Forgetting a type would be a compile error.
     std::visit([&](const auto& body) { handle(message, body); }, message.body);
     return take_output();
+}
+
+ProposeResult Node::propose(std::string command) {
+    if (role_ != Role::Leader) {
+        return {std::nullopt, take_output()};
+    }
+    // Figure 2, Leaders: append a client's command to our own log, then replicate it.
+    append_to_own_log(EntryKind::Command, std::move(command));
+    broadcast_append();
+    return {log_.last_index(), take_output()};
 }
 
 // ---------------------------------------------------------------- Elections
@@ -94,6 +105,14 @@ void Node::handle(const Message& message, const VoteReply& reply) {
 void Node::become_leader() {
     role_ = Role::Leader;
     leader_ = config_.id;
+    // Figure 2, volatile state on leaders: reset after every election.
+    progress_.clear();
+    for (const NodeId peer : config_.peers) {
+        progress_[peer] = Progress{log_.last_index() + 1, 0};
+    }
+    // Section 8: start the term with an empty entry. We may not commit entries from
+    // older terms by themselves (5.4.2), but once this one commits, so do they.
+    append_to_own_log(EntryKind::NoOp, "");
     broadcast_append();  // Figure 2, Leaders: announce the win at once.
 }
 
@@ -126,7 +145,21 @@ void Node::broadcast_append() {
     }
 }
 
-void Node::send_append(NodeId to) { send(to, AppendRequest{}); }
+void Node::send_append(NodeId to) {
+    // Figure 2, Leaders: send everything from next_index on. prev_index is the entry
+    // just before it, which lets the follower check that our logs line up (5.3).
+    const Index prev_index = progress_.at(to).next_index - 1;
+    const std::optional<Term> prev_term = log_.term_at(prev_index);
+    assert(prev_term.has_value());
+    send(to, AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, log_.last_index()),
+                           commit_index_});
+}
+
+void Node::append_to_own_log(EntryKind kind, std::string command) {
+    assert(!output_.log_change.has_value());
+    output_.log_change = log_.append(hard_state_.term, kind, std::move(command));
+    advance_commit_index();  // Only matters in a cluster of one.
+}
 
 void Node::handle(const Message& message, const AppendRequest& request) {
     // Figure 2, AppendEntries receiver step 1: refuse an old leader. Our reply
@@ -141,9 +174,76 @@ void Node::handle(const Message& message, const AppendRequest& request) {
     become_follower(message.term);
     leader_ = message.from;
     reset_election_timer();  // Figure 2, Followers: heard from the current leader.
+
+    // Step 2: refuse if our log does not contain the entry just before the new ones.
+    if (log_.term_at(request.prev_index) != request.prev_term) {
+        send(message.from, AppendReply{false, 0, request.prev_index});
+        return;
+    }
+    // Steps 3 and 4: delete conflicts, append what is missing.
+    output_.log_change = log_.merge(request.entries);
+    // State Machine Safety (5.4.3): a committed entry can never be in conflict.
+    assert(!output_.log_change || output_.log_change->from_index > commit_index_);
+
+    // Step 5: "index of last new entry" is the last one this request proved to match.
+    // Anything after it in our log may be a leftover the leader does not have.
+    const Index match_index = request.prev_index + request.entries.size();
+    commit_up_to(std::min(request.leader_commit, match_index));
+    send(message.from, AppendReply{true, match_index, 0});
 }
 
-void Node::handle(const Message&, const AppendReply&) {}
+void Node::handle(const Message& message, const AppendReply& reply) {
+    // Ignore replies from an earlier term, or if we no longer lead.
+    if (message.term < hard_state_.term || role_ != Role::Leader) {
+        return;
+    }
+    Progress& progress = progress_.at(message.from);
+    if (reply.success) {
+        // Figure 2, Leaders: update nextIndex and matchIndex. Replies can arrive out
+        // of order, so an older one must never move them backwards.
+        progress.match_index = std::max(progress.match_index, reply.match_index);
+        progress.next_index = std::max(progress.next_index, progress.match_index + 1);
+        advance_commit_index();
+        return;
+    }
+    // Figure 2, Leaders: on a mismatch, step back one entry and retry. Skip this if the
+    // refusal is not about our latest guess: it is late or duplicated.
+    const bool about_current_guess = reply.rejected_index + 1 == progress.next_index;
+    if (about_current_guess && progress.next_index > progress.match_index + 1) {
+        --progress.next_index;
+        send_append(message.from);
+    }
+}
+
+void Node::advance_commit_index() {
+    // Figure 2, Leaders, last rule. Try the newest entry first. Terms never decrease
+    // along the log, so stop at the first entry from an older term: counting copies
+    // is only safe for our own term (5.4.2, Figure 8). Older ones commit along with it.
+    for (Index index = log_.last_index(); index > commit_index_; --index) {
+        if (log_.term_at(index) != hard_state_.term) {
+            return;
+        }
+        std::size_t copies = 1;  // Our own, saved before any message is sent.
+        for (const auto& [peer, progress] : progress_) {
+            if (progress.match_index >= index) {
+                ++copies;
+            }
+        }
+        if (is_majority(copies)) {
+            commit_up_to(index);
+            return;
+        }
+    }
+}
+
+void Node::commit_up_to(Index index) {
+    if (index <= commit_index_) {
+        return;  // Figure 2: commitIndex only increases.
+    }
+    // Figure 2, All Servers: apply newly committed entries in log order.
+    output_.committed = log_.slice(commit_index_ + 1, index);
+    commit_index_ = index;
+}
 
 // ---------------------------------------------------------------- Helpers
 

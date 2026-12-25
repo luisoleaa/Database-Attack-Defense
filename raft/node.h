@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -33,10 +34,13 @@ class Node {
 
     Output tick();
     Output step(const Message& message);
+    ProposeResult propose(std::string command);
 
     Role role() const { return role_; }
     Term term() const { return hard_state_.term; }
     std::optional<NodeId> leader() const { return leader_; }
+    std::optional<NodeId> voted_for() const { return hard_state_.voted_for; }
+    Index commit_index() const { return commit_index_; }
     const Log& log() const { return log_; }
 
   private:
@@ -52,6 +56,9 @@ class Node {
 
     void send_append(NodeId to);
     void broadcast_append();
+    void append_to_own_log(EntryKind kind, std::string command);
+    void advance_commit_index();
+    void commit_up_to(Index index);
 
     bool is_majority(std::size_t count) const;
     void set_hard_state(HardState next);
@@ -68,12 +75,20 @@ class Node {
     // Volatile state.
     Role role_ = Role::Follower;
     std::optional<NodeId> leader_;
+    Index commit_index_ = 0;
     std::uint64_t election_elapsed_ = 0;
     std::uint64_t election_timeout_ = 0;
     std::uint64_t heartbeat_elapsed_ = 0;
 
     // Candidates only. A set, so a duplicated reply cannot count twice.
     std::set<NodeId> votes_;
+
+    // Leaders only. Figure 2, volatile state on leaders.
+    struct Progress {
+        Index next_index = 1;   // The next entry to send. A guess, corrected on failure.
+        Index match_index = 0;  // Known to match our log up to here. Never a guess.
+    };
+    std::map<NodeId, Progress> progress_;
 
     Output output_;  // Collects the results of the input being handled.
 };
