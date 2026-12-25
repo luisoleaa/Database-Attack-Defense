@@ -11,6 +11,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(project_warnings INTERFACE)
 target_compile_options(project_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
 
+add_subdirectory(raft)
+
 if(EMSCRIPTEN)
     add_subdirectory(apps/wasm)
 else()

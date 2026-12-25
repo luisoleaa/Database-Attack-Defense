@@ -10,8 +10,12 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
-add_executable(unit_tests smoke_test.cpp)
-target_link_libraries(unit_tests PRIVATE project_warnings GTest::gtest_main)
+add_executable(unit_tests
+    smoke_test.cpp
+    random_test.cpp
+    election_test.cpp
+)
+target_link_libraries(unit_tests PRIVATE raft project_warnings GTest::gtest_main)
 # Set by the asan preset. Keyed on the preset, not on the compiler flags, so
 # removing the flags makes these tests fail instead of silently disappearing.
 if(EXPECT_SANITIZERS)
