@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+
 #include "raft_helpers.h"
 
 namespace raft::test {
@@ -245,6 +249,40 @@ TEST(Replication, NothingCommitsWithThreeOfFiveDown) {
     cluster.tick(100);
     ASSERT_TRUE(cluster.leader().has_value());
     EXPECT_GT(cluster.nodes.at(*cluster.leader()).commit_index(), before);
+}
+
+// A correct leader never sends these. Believing one would mean confirming entries we do
+// not have, or saving a log that cannot be loaded again, so the node must stop instead.
+TEST(Replication, StopsOnEntriesThatDoNotFollowEachOther) {
+    const std::vector<LogEntry> saved = {entry(1, 1), entry(1, 2), entry(1, 3)};
+    const std::vector<std::vector<LogEntry>> malformed = {
+        {entry(1, 1)},               // Already present, so nothing would seem wrong.
+        {entry(2, 2)},               // Would delete entries.
+        {entry(2, 4), entry(2, 6)},  // Would save a log with a gap.
+    };
+    for (const std::vector<LogEntry>& entries : malformed) {
+        Node node(config_for(1), HardState{2, std::nullopt}, saved);
+        EXPECT_THROW(node.step(append(2, 1, 2, {3, 1, entries, 0})), std::logic_error);
+    }
+}
+
+TEST(Replication, StopsOnAReplyThatClaimsMoreThanTheLeaderHas) {
+    for (const Index claimed : {Index{2}, std::numeric_limits<Index>::max()}) {
+        Node node(config_for(1));
+        elect(node, 2, 3, 1);
+        EXPECT_THROW(node.step(matched(2, 1, claimed)), std::logic_error);
+    }
+}
+
+TEST(Replication, AHugeEntryLimitMeansNoLimit) {
+    Config config = config_for(1);
+    config.max_entries_per_append = std::numeric_limits<std::uint64_t>::max();
+    Node node(config);
+    elect(node, 2, 3, 1);
+    node.step(matched(2, 1, 1));
+    const Output output = node.propose("a").output;
+    EXPECT_EQ(bodies<AppendRequest>(output).at(0).entries,
+              (std::vector<LogEntry>{entry(1, 2, "a")}));
 }
 
 TEST(Replication, SingleNodeCommitsAlone) {

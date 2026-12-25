@@ -158,7 +158,9 @@ void Node::send_append(NodeId to) {
     for (std::uint64_t i = 0; i < message_count; ++i) {
         const std::optional<Term> prev_term = log_.term_at(prev_index);
         require(prev_term.has_value(), "next_index is past the end of the log");
-        const Index last = std::min(log_.last_index(), prev_index + config_.max_entries_per_append);
+        // Compared as a count, because adding a huge limit to an index would overflow.
+        const Index last =
+            prev_index + std::min(log_.last_index() - prev_index, config_.max_entries_per_append);
         send(to, AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, last),
                                commit_index_});
         if (last == log_.last_index()) {
@@ -193,6 +195,12 @@ void Node::handle(const Message& message, const AppendRequest& request) {
         send(message.from, AppendReply{false, 0, request.prev_index});
         return;
     }
+    // Log Matching (5.3) assumes that the new entries directly follow prev_index. If they
+    // do not, the message is damaged, and using it would corrupt our log.
+    for (std::size_t i = 0; i < request.entries.size(); ++i) {
+        require(request.entries[i].index == request.prev_index + 1 + i,
+                "appended entries do not follow each other");
+    }
     // Steps 3 and 4: delete conflicts, append what is missing.
     output_.log_change = log_.merge(request.entries);
     // State Machine Safety (5.4.3): a committed entry can never be in conflict.
@@ -213,6 +221,9 @@ void Node::handle(const Message& message, const AppendReply& reply) {
     }
     Progress& progress = progress_.at(message.from);
     if (reply.success) {
+        // It only confirms what we sent in this term, and we never delete our own entries
+        // (Leader Append-Only, 5.3). A larger number would make us count missing copies.
+        require(reply.match_index <= log_.last_index(), "a follower claims entries we never had");
         // Figure 2, Leaders: update nextIndex and matchIndex. Replies can arrive out
         // of order, so an older one must never move them backwards.
         const bool advanced = reply.match_index > progress.match_index;
