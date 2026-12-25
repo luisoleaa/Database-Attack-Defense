@@ -26,3 +26,21 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+      - name: Build
+        run: cmake --preset release && cmake --build --preset release
+      - name: Run 10,000 seeds
+        run: ./build/release/apps/fuzz/fuzz --seeds 10000
+      - name: Same seed gives an identical trace
+        run: |
+          ./build/release/apps/fuzz/fuzz --seed 42 --trace > first.txt
+          ./build/release/apps/fuzz/fuzz --seed 42 --trace > second.txt
+          wc -l first.txt
+          cmp first.txt second.txt

@@ -1,15 +1,16 @@
 #include "raft/log.h"
 
-#include <cassert>
 #include <cstddef>
 #include <utility>
+
+#include "raft/require.h"
 
 namespace raft {
 
 // std::move hands over the vector's memory instead of copying every entry.
 Log::Log(std::vector<LogEntry> entries) : entries_(std::move(entries)) {
     for (std::size_t i = 0; i < entries_.size(); ++i) {
-        assert(entries_[i].index == i + 1);
+        require(entries_[i].index == i + 1, "saved log has a gap");
     }
 }
 
@@ -24,7 +25,7 @@ std::optional<Term> Log::term_at(Index index) const {
 }
 
 std::vector<LogEntry> Log::slice(Index first, Index last) const {
-    assert(first >= 1 && last <= last_index());
+    require(first >= 1 && last <= last_index(), "log slice out of range");
     std::vector<LogEntry> result;
     for (Index index = first; index <= last; ++index) {
         result.push_back(entries_[static_cast<std::size_t>(index - 1)]);
@@ -49,7 +50,7 @@ LogChange Log::append(Term term, EntryKind kind, std::string command) {
 std::optional<LogChange> Log::merge(const std::vector<LogEntry>& incoming) {
     for (std::size_t i = 0; i < incoming.size(); ++i) {
         const Index index = incoming[i].index;
-        assert(index <= last_index() + 1);
+        require(index >= 1 && index <= last_index() + 1, "appended entries leave a gap");
         if (term_at(index) == incoming[i].term) {
             continue;  // Already have it. Same index and term means same entry (5.3).
         }

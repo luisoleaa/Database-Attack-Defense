@@ -93,8 +93,7 @@ TEST(Replication, RepairsDivergedFollowers) {
         while (!network.empty()) {
             const Message message = network.front();
             network.pop_front();
-            const Output output =
-                message.to == 1 ? leader.step(message) : follower.step(message);
+            const Output output = message.to == 1 ? leader.step(message) : follower.step(message);
             if (message.to == 2 && output.log_change) {
                 disk.resize(output.log_change->from_index - 1);
                 disk.insert(disk.end(), output.log_change->entries.begin(),
@@ -163,14 +162,14 @@ TEST(Replication, LeaderIgnoresLateReplies) {
     const auto refuse = [&](Term term, Index index) {
         return node.step({2, 1, term, AppendReply{false, 0, index}});
     };
-    EXPECT_TRUE(refuse(1, 2).messages.empty());                              // An earlier term.
-    EXPECT_EQ(bodies<AppendRequest>(refuse(2, 2)).at(0).prev_index, 1U);     // Steps back once.
-    EXPECT_TRUE(refuse(2, 2).messages.empty());                              // A duplicate.
+    EXPECT_TRUE(refuse(1, 2).messages.empty());                           // An earlier term.
+    EXPECT_EQ(bodies<AppendRequest>(refuse(2, 2)).at(0).prev_index, 1U);  // Steps back once.
+    EXPECT_TRUE(refuse(2, 2).messages.empty());                           // A duplicate.
 
     node.step(matched(2, 2, 3));
     node.step(matched(2, 2, 1));  // An older success arrives late.
     node.step(matched(3, 2, 3));
-    EXPECT_EQ(node.commit_index(), 3U);  // Node 2 still counts for index 3.
+    EXPECT_EQ(node.commit_index(), 3U);          // Node 2 still counts for index 3.
     EXPECT_TRUE(refuse(2, 3).messages.empty());  // Never steps below what is known to match.
 }
 

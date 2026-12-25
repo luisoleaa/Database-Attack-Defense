@@ -1,7 +1,8 @@
 #include "raft/random.h"
 
-#include <cassert>
 #include <limits>
+
+#include "raft/require.h"
 
 namespace raft {
 
@@ -16,7 +17,7 @@ std::uint64_t Random::next() {
 }
 
 std::uint64_t Random::between(std::uint64_t low, std::uint64_t high) {
-    assert(low <= high);
+    require(low <= high, "Random::between needs low <= high");
     constexpr std::uint64_t max = std::numeric_limits<std::uint64_t>::max();
     if (low == 0 && high == max) {
         return next();

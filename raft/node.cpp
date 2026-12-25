@@ -1,8 +1,9 @@
 #include "raft/node.h"
 
 #include <algorithm>
-#include <cassert>
 #include <utility>
+
+#include "raft/require.h"
 
 namespace raft {
 
@@ -34,7 +35,7 @@ Output Node::tick() {
 }
 
 Output Node::step(const Message& message) {
-    assert(message.to == config_.id);
+    require(message.to == config_.id, "message delivered to the wrong node");
     // Figure 2, All Servers: a higher term always turns us into a follower (5.1).
     if (message.term > hard_state_.term) {
         become_follower(message.term);
@@ -132,8 +133,7 @@ void Node::become_follower(Term term) {
 void Node::reset_election_timer() {
     election_elapsed_ = 0;
     // Section 5.2: random timeouts make split votes rare and quickly resolved.
-    election_timeout_ =
-        random_.between(config_.election_timeout_min, config_.election_timeout_max);
+    election_timeout_ = random_.between(config_.election_timeout_min, config_.election_timeout_max);
 }
 
 // ---------------------------------------------------------------- Replication
@@ -150,13 +150,13 @@ void Node::send_append(NodeId to) {
     // just before it, which lets the follower check that our logs line up (5.3).
     const Index prev_index = progress_.at(to).next_index - 1;
     const std::optional<Term> prev_term = log_.term_at(prev_index);
-    assert(prev_term.has_value());
+    require(prev_term.has_value(), "next_index is past the end of the log");
     send(to, AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, log_.last_index()),
                            commit_index_});
 }
 
 void Node::append_to_own_log(EntryKind kind, std::string command) {
-    assert(!output_.log_change.has_value());
+    require(!output_.log_change.has_value(), "one input changed the log twice");
     output_.log_change = log_.append(hard_state_.term, kind, std::move(command));
     advance_commit_index();  // Only matters in a cluster of one.
 }
@@ -169,7 +169,7 @@ void Node::handle(const Message& message, const AppendRequest& request) {
         return;
     }
     // Election Safety (5.2): a term has at most one leader, so this cannot be us.
-    assert(role_ != Role::Leader);
+    require(role_ != Role::Leader, "two leaders in one term");
     // Figure 2, Candidates: someone else won this term.
     become_follower(message.term);
     leader_ = message.from;
@@ -183,7 +183,8 @@ void Node::handle(const Message& message, const AppendRequest& request) {
     // Steps 3 and 4: delete conflicts, append what is missing.
     output_.log_change = log_.merge(request.entries);
     // State Machine Safety (5.4.3): a committed entry can never be in conflict.
-    assert(!output_.log_change || output_.log_change->from_index > commit_index_);
+    require(!output_.log_change || output_.log_change->from_index > commit_index_,
+            "a committed entry was overwritten");
 
     // Step 5: "index of last new entry" is the last one this request proved to match.
     // Anything after it in our log may be a leftover the leader does not have.
