@@ -104,6 +104,11 @@ TEST_F(InvariantsTest, NewLeaderHasCommittedEntries) {
     EXPECT_THROW(invariants.leader_seen(4, 3), std::logic_error);
 }
 
+TEST_F(InvariantsTest, LeaderCommitsThroughItsOwnTerm) {
+    EXPECT_NO_THROW(invariants.leader_committed(entry(3, 9), 3));
+    EXPECT_THROW(invariants.leader_committed(entry(2, 9), 3), std::logic_error);
+}
+
 TEST_F(InvariantsTest, NodesApplyTheSameEntriesInOrder) {
     commit_one();
     EXPECT_NO_THROW(invariants.applied(2, entry(1, 1), 1));

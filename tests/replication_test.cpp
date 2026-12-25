@@ -173,6 +173,31 @@ TEST(Replication, LeaderIgnoresLateReplies) {
     EXPECT_TRUE(refuse(2, 3).messages.empty());  // Never steps below what is known to match.
 }
 
+TEST(Replication, SendsLongLogsInLimitedBatches) {
+    Config config = config_for(1);
+    config.max_entries_per_append = 2;
+    Node node(config, HardState{1, std::nullopt},
+              {entry(1, 1), entry(1, 2), entry(1, 3), entry(1, 4)});
+    elect(node, 3, 4, 1);  // Its empty entry is at index 5.
+    for (const Index index : {4, 3, 2, 1}) {
+        node.step({2, 1, 2, AppendReply{false, 0, index}});  // Node 2 has an empty log.
+    }
+    const auto sent_after = [&](Index match) {
+        std::vector<Index> indexes;
+        for (const AppendRequest& request :
+             bodies<AppendRequest>(node.step(matched(2, 2, match)))) {
+            for (const LogEntry& sent : request.entries) {
+                indexes.push_back(sent.index);
+            }
+        }
+        return indexes;
+    };
+    EXPECT_EQ(sent_after(2), (std::vector<Index>{3, 4}));
+    EXPECT_TRUE(sent_after(2).empty());  // A duplicate reply.
+    EXPECT_EQ(sent_after(4), (std::vector<Index>{5}));
+    EXPECT_TRUE(sent_after(5).empty());  // Caught up.
+}
+
 TEST(Replication, NewLeaderKeepsCommittedEntriesAfterACrash) {
     Cluster cluster(5);
     cluster.tick(50);

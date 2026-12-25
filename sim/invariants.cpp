@@ -54,6 +54,10 @@ bool Invariants::leader_seen(raft::NodeId node, raft::Term term) {
     return true;
 }
 
+void Invariants::leader_committed(const raft::LogEntry& newest, raft::Term leader_term) const {
+    require(newest.term == leader_term, "leader committed an older term's entry by itself");
+}
+
 void Invariants::applied(raft::NodeId node, const raft::LogEntry& entry, raft::Term node_term) {
     raft::Index& count = applied_count_[node];
     require(entry.index == count + 1, "entries applied out of order");

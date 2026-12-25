@@ -12,6 +12,7 @@ Node::Node(Config config, HardState saved, std::vector<LogEntry> saved_log)
       random_(config_.seed),
       hard_state_(saved),
       log_(std::move(saved_log)) {
+    require(config_.max_entries_per_append > 0, "max_entries_per_append must be positive");
     reset_election_timer();
 }
 
@@ -146,13 +147,15 @@ void Node::broadcast_append() {
 }
 
 void Node::send_append(NodeId to) {
-    // Figure 2, Leaders: send everything from next_index on. prev_index is the entry
-    // just before it, which lets the follower check that our logs line up (5.3).
+    // Figure 2, Leaders: send entries starting at next_index, up to the size limit.
+    // prev_index is the entry just before them, which lets the follower check that our
+    // logs line up (5.3).
     const Index prev_index = progress_.at(to).next_index - 1;
     const std::optional<Term> prev_term = log_.term_at(prev_index);
     require(prev_term.has_value(), "next_index is past the end of the log");
-    send(to, AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, log_.last_index()),
-                           commit_index_});
+    const Index last = std::min(log_.last_index(), prev_index + config_.max_entries_per_append);
+    send(to,
+         AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, last), commit_index_});
 }
 
 void Node::append_to_own_log(EntryKind kind, std::string command) {
@@ -202,9 +205,15 @@ void Node::handle(const Message& message, const AppendReply& reply) {
     if (reply.success) {
         // Figure 2, Leaders: update nextIndex and matchIndex. Replies can arrive out
         // of order, so an older one must never move them backwards.
+        const bool advanced = reply.match_index > progress.match_index;
         progress.match_index = std::max(progress.match_index, reply.match_index);
         progress.next_index = std::max(progress.next_index, progress.match_index + 1);
         advance_commit_index();
+        // The size limit may have left entries over, so continue without waiting for the
+        // next heartbeat. Duplicated replies do not advance, so they send nothing extra.
+        if (advanced && progress.next_index <= log_.last_index()) {
+            send_append(message.from);
+        }
         return;
     }
     // Figure 2, Leaders: on a mismatch, step back one entry and retry. Skip this if the

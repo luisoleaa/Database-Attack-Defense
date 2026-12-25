@@ -28,6 +28,7 @@ Simulator::Simulator(std::uint64_t seed, std::ostream* trace_output)
     faults_.restart = random_.between(10, 100);
     faults_.partition = random_.between(0, 20);
     faults_.heal = random_.between(10, 50);
+    max_entries_per_append_ = random_.between(1, 8);
     for (raft::NodeId id = 1; id <= cluster_size; ++id) {
         disks_[id];  // Creates an empty disk.
     }
@@ -195,6 +196,9 @@ void Simulator::handle_output(raft::NodeId id, const raft::Output& output) {
         return;
     }
 
+    if (node.role() == raft::Role::Leader && !output.committed.empty()) {
+        invariants_.leader_committed(output.committed.back(), node.term());
+    }
     for (const raft::LogEntry& entry : output.committed) {
         invariants_.applied(id, entry, node.term());
         applied_[id].insert(entry.command);
@@ -234,6 +238,7 @@ void Simulator::restart(raft::NodeId id) {
     raft::Config config;
     config.id = id;
     config.seed = random_.next();
+    config.max_entries_per_append = max_entries_per_append_;
     for (const auto& [other, disk] : disks_) {
         if (other != id) {
             config.peers.push_back(other);

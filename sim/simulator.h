@@ -75,6 +75,7 @@ class Simulator {
 
     std::uint64_t now_ = 0;
     std::uint64_t next_command_ = 1;
+    std::uint64_t max_entries_per_append_ = 0;  // Chosen by the seed. Small, to split up logs.
     raft::Random random_;
     Faults faults_;
     bool partitioned_ = false;

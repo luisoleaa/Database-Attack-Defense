@@ -23,6 +23,8 @@ struct Config {
     std::uint64_t heartbeat_interval = 2;
     std::uint64_t election_timeout_min = 10;
     std::uint64_t election_timeout_max = 19;
+    // Keeps one message from growing without limit when a follower is far behind.
+    std::uint64_t max_entries_per_append = 64;
 };
 
 // One Raft server as pure logic. Each input returns an Output, and the caller must

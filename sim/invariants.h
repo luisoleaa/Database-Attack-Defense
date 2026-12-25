@@ -29,6 +29,11 @@ class Invariants {
     // "Election Safety" and "Leader Completeness". True the first time a leader is seen.
     bool leader_seen(raft::NodeId node, raft::Term term);
 
+    // Section 5.4.2: a leader commits older entries only along with one from its own
+    // term. Breaking this does damage only after a rare chain of events (Figure 8), so
+    // check the rule itself instead of waiting for the damage.
+    void leader_committed(const raft::LogEntry& newest, raft::Term leader_term) const;
+
     // "State Machine Safety": every node applies the same entries in the same order.
     void applied(raft::NodeId node, const raft::LogEntry& entry, raft::Term node_term);
 
