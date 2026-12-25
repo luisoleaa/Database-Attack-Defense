@@ -31,6 +31,15 @@ wait_started() {
     done
     fail "node $1 did not start"
 }
+# kill -9 returns before the process is really gone. Until then it still holds its port,
+# and a new copy would rightly refuse to start.
+wait_gone() {
+    for ((n = 0; n < 200; n++)); do
+        kill -0 "${pids[$1]}" 2>/dev/null || return
+        sleep 0.05
+    done
+    fail "node $1 survived kill -9"
+}
 load=""
 stop_all() { kill -9 $load "${pids[@]}" 2>/dev/null; }
 trap stop_all EXIT
@@ -61,6 +70,7 @@ while ((SECONDS < end)); do
         kill -9 "${pids[$i]}" 2>/dev/null || fail "node $i had stopped by itself"
         kills=$((kills + 1))
     done
+    for i in "${victims[@]}"; do wait_gone "$i"; done
     sleep "0.$((RANDOM % 10))"
     for i in "${victims[@]}"; do start "$i"; done
 done
