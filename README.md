@@ -4,8 +4,8 @@ A key-value database copied across five nodes with the Raft consensus algorithm,
 from scratch in C++20. It keeps working when nodes crash or the network splits, and it does
 not lose writes it has confirmed.
 
-This is a **simulated cluster**: five nodes run in one process, on a fake network, clock and
-disk. Real servers are a later phase.
+The same Raft code runs in two places: in a simulator that can replay any failure from its
+seed, and as real servers with real files and network connections.
 
 ## Try the demo
 
@@ -19,6 +19,21 @@ python3 -m http.server 8000 -d build/wasm/web
 ```
 
 Then open http://localhost:8000. Add `#seed=7` to watch one exact chaos run.
+
+## Run real servers
+
+After building the `release` preset (see below), start five servers:
+
+```
+nodes=127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003,127.0.0.1:7004,127.0.0.1:7005
+for i in 1 2 3 4 5; do ./build/release/apps/node/node --id $i --dir data/$i --nodes $nodes & done
+
+./build/release/apps/node/kvclient $nodes set color blue
+./build/release/apps/node/kvclient $nodes get color
+```
+
+Kill any two and it keeps working. There is no encryption or password, so use it only on a
+network you trust.
 
 ## How it works
 
@@ -38,6 +53,9 @@ With three nodes down, the cluster refuses to answer. That is the correct behavi
 | `kv/` | The key-value store. A retried request is applied only once |
 | `sim/` | Fake network, disks, clients and faults, all decided by one seed |
 | `check/` | Judges whether clients saw correct answers |
+| `wire/` | The byte format used on disk and on the network |
+| `storage/` | The write-ahead log: every change is on disk before it is confirmed |
+| `apps/node/` | The real server, a command-line client and a load tool |
 | `apps/fuzz/` | Runs many seeds and reports failures |
 | `apps/wasm/`, `web/` | The browser demo |
 
@@ -60,8 +78,13 @@ cmake --preset release && cmake --build --preset release
 ./build/release/apps/fuzz/fuzz --seed 7 --trace
 ```
 
-CI runs those 10,000 seeds on every push, along with the unit tests under the address and
-undefined-behavior sanitizers. [docs/bugs.md](docs/bugs.md) lists the bugs this found.
+Real servers get a rougher test. `scripts/kill_test.sh` runs `kill -9` on one to five of them
+at a time while clients read and write, then gives everything the clients saw to the same
+checker. It cannot show that data survives a power cut, because after `kill -9` the operating
+system still finishes writing the files.
+
+CI runs all of this on every push, along with the unit tests under the address,
+undefined-behavior and thread sanitizers. [docs/bugs.md](docs/bugs.md) lists the bugs this found.
 
 ## Build and test
 
