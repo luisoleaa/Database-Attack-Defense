@@ -12,7 +12,8 @@ Node::Node(Config config, HardState saved, std::vector<LogEntry> saved_log)
       random_(config_.seed),
       hard_state_(saved),
       log_(std::move(saved_log)) {
-    require(config_.max_entries_per_append > 0, "max_entries_per_append must be positive");
+    require(config_.max_entries_per_append > 0 && config_.max_appends_at_once > 0,
+            "append limits must be positive");
     reset_election_timer();
 }
 
@@ -147,15 +148,24 @@ void Node::broadcast_append() {
 }
 
 void Node::send_append(NodeId to) {
-    // Figure 2, Leaders: send entries starting at next_index, up to the size limit.
-    // prev_index is the entry just before them, which lets the follower check that our
-    // logs line up (5.3).
-    const Index prev_index = progress_.at(to).next_index - 1;
-    const std::optional<Term> prev_term = log_.term_at(prev_index);
-    require(prev_term.has_value(), "next_index is past the end of the log");
-    const Index last = std::min(log_.last_index(), prev_index + config_.max_entries_per_append);
-    send(to,
-         AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, last), commit_index_});
+    // Figure 2, Leaders: send entries starting at next_index, in messages of limited size.
+    const Progress& progress = progress_.at(to);
+    // Until something matches, next_index is only a guess, so try a single message.
+    const std::uint64_t message_count = progress.match_index > 0 ? config_.max_appends_at_once : 1;
+    // prev_index is the entry just before the ones we send. It lets the follower check
+    // that our logs line up (5.3).
+    Index prev_index = progress.next_index - 1;
+    for (std::uint64_t i = 0; i < message_count; ++i) {
+        const std::optional<Term> prev_term = log_.term_at(prev_index);
+        require(prev_term.has_value(), "next_index is past the end of the log");
+        const Index last = std::min(log_.last_index(), prev_index + config_.max_entries_per_append);
+        send(to, AppendRequest{prev_index, *prev_term, log_.slice(prev_index + 1, last),
+                               commit_index_});
+        if (last == log_.last_index()) {
+            return;  // Nothing left. With no new entries, that one message was a heartbeat.
+        }
+        prev_index = last;
+    }
 }
 
 void Node::append_to_own_log(EntryKind kind, std::string command) {

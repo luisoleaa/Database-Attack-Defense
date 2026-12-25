@@ -1,2 +1,2 @@
-add_library(sim STATIC disk.cpp network.cpp invariants.cpp trace.cpp simulator.cpp)
-target_link_libraries(sim PUBLIC raft PRIVATE project_warnings)
+add_library(sim STATIC client.cpp disk.cpp invariants.cpp trace.cpp simulator.cpp)
+target_link_libraries(sim PUBLIC raft kv check PRIVATE project_warnings)

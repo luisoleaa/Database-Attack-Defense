@@ -15,21 +15,22 @@ void Invariants::state_saved(const raft::HardState& before, const raft::HardStat
     }
 }
 
-void Invariants::log_saved(raft::NodeId node) const {
+void Invariants::log_saved(raft::NodeId node, raft::Index from_index) const {
     const std::vector<raft::LogEntry>& mine = disks_.at(node).log();
     for (const auto& [other, disk] : disks_) {
         if (other == node) {
             continue;
         }
         const std::vector<raft::LogEntry>& theirs = disk.log();
-        // Find the last index where both logs have the same term. Up to there, the
-        // logs must be identical.
-        std::size_t shared = std::min(mine.size(), theirs.size());
-        while (shared > 0 && mine[shared - 1].term != theirs[shared - 1].term) {
-            --shared;
-        }
-        for (std::size_t i = 0; i < shared; ++i) {
-            require(mine[i] == theirs[i], "Log Matching: logs differ before a shared entry");
+        const std::size_t shared = std::min(mine.size(), theirs.size());
+        // Only new entries can break the rule. Where both logs have the same term at an
+        // index, the entries must be equal and so must the terms just before them. Every
+        // earlier entry passed this same check, so the whole logs match up to there.
+        for (std::size_t i = static_cast<std::size_t>(from_index - 1); i < shared; ++i) {
+            if (mine[i].term == theirs[i].term) {
+                require(mine[i] == theirs[i] && (i == 0 || mine[i - 1].term == theirs[i - 1].term),
+                        "Log Matching: logs differ before a shared entry");
+            }
         }
     }
     check_committed_is_durable();

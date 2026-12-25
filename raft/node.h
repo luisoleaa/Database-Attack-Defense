@@ -25,6 +25,9 @@ struct Config {
     std::uint64_t election_timeout_max = 19;
     // Keeps one message from growing without limit when a follower is far behind.
     std::uint64_t max_entries_per_append = 64;
+    // How many such messages to send at once to a follower that is behind. With only
+    // one per round trip, a busy cluster can add entries faster than it catches up.
+    std::uint64_t max_appends_at_once = 4;
 };
 
 // One Raft server as pure logic. Each input returns an Output, and the caller must

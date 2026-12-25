@@ -176,26 +176,37 @@ TEST(Replication, LeaderIgnoresLateReplies) {
 TEST(Replication, SendsLongLogsInLimitedBatches) {
     Config config = config_for(1);
     config.max_entries_per_append = 2;
-    Node node(config, HardState{1, std::nullopt},
-              {entry(1, 1), entry(1, 2), entry(1, 3), entry(1, 4)});
-    elect(node, 3, 4, 1);  // Its empty entry is at index 5.
-    for (const Index index : {4, 3, 2, 1}) {
-        node.step({2, 1, 2, AppendReply{false, 0, index}});  // Node 2 has an empty log.
+    config.max_appends_at_once = 3;
+    std::vector<LogEntry> log;
+    for (Index index = 1; index <= 9; ++index) {
+        log.push_back(entry(1, index));
     }
-    const auto sent_after = [&](Index match) {
-        std::vector<Index> indexes;
-        for (const AppendRequest& request :
-             bodies<AppendRequest>(node.step(matched(2, 2, match)))) {
+    Node node(config, HardState{1, std::nullopt}, log);
+    elect(node, 3, 4, 1);  // Its empty entry is at index 10.
+
+    // The indexes in each message sent in reply to an input.
+    using Batches = std::vector<std::vector<Index>>;
+    const auto batches = [](const Output& output) {
+        Batches found;
+        for (const AppendRequest& request : bodies<AppendRequest>(output)) {
+            found.emplace_back();
             for (const LogEntry& sent : request.entries) {
-                indexes.push_back(sent.index);
+                found.back().push_back(sent.index);
             }
         }
-        return indexes;
+        return found;
     };
-    EXPECT_EQ(sent_after(2), (std::vector<Index>{3, 4}));
-    EXPECT_TRUE(sent_after(2).empty());  // A duplicate reply.
-    EXPECT_EQ(sent_after(4), (std::vector<Index>{5}));
-    EXPECT_TRUE(sent_after(5).empty());  // Caught up.
+    // Node 2 has an empty log. While searching for a match, send one message at a time.
+    for (Index index = 9; index > 1; --index) {
+        const Output output = node.step({2, 1, 2, AppendReply{false, 0, index}});
+        EXPECT_EQ(batches(output), (Batches{{index, index + 1}}));
+    }
+    node.step({2, 1, 2, AppendReply{false, 0, 1}});
+    // Once a match is known, send several.
+    EXPECT_EQ(batches(node.step(matched(2, 2, 2))), (Batches{{3, 4}, {5, 6}, {7, 8}}));
+    EXPECT_EQ(batches(node.step(matched(2, 2, 2))), Batches{});  // A duplicate reply.
+    EXPECT_EQ(batches(node.step(matched(2, 2, 6))), (Batches{{7, 8}, {9, 10}}));
+    EXPECT_EQ(batches(node.step(matched(2, 2, 10))), Batches{});  // Caught up.
 }
 
 TEST(Replication, NewLeaderKeepsCommittedEntriesAfterACrash) {

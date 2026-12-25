@@ -23,8 +23,9 @@ class Invariants {
     // A saved term never goes down, and a saved vote never changes within a term (5.2).
     void state_saved(const raft::HardState& before, const raft::HardState& after) const;
 
-    // "Log Matching", and committed entries stay on a majority of disks.
-    void log_saved(raft::NodeId node) const;
+    // "Log Matching", and committed entries stay on a majority of disks. Entries from
+    // from_index on are new.
+    void log_saved(raft::NodeId node, raft::Index from_index) const;
 
     // "Election Safety" and "Leader Completeness". True the first time a leader is seen.
     bool leader_seen(raft::NodeId node, raft::Term term);

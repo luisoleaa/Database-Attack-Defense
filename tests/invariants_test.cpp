@@ -74,21 +74,21 @@ TEST_F(InvariantsTest, OneLeaderPerTerm) {
 TEST_F(InvariantsTest, LogMatching) {
     put_log(disks.at(1), {entry(1, 1), entry(2, 2)});
     put_log(disks.at(2), {entry(1, 1), entry(3, 2)});
-    EXPECT_NO_THROW(invariants.log_saved(2));  // Different terms may hold different entries.
+    EXPECT_NO_THROW(invariants.log_saved(2, 1));  // Different terms may hold different entries.
     put_log(disks.at(2), {entry(1, 1), entry(2, 2, "other")});
-    EXPECT_THROW(invariants.log_saved(2), std::logic_error);
+    EXPECT_THROW(invariants.log_saved(2, 1), std::logic_error);
     put_log(disks.at(2), {entry(2, 1), entry(2, 2)});  // Same entry 2, different entry 1.
-    EXPECT_THROW(invariants.log_saved(2), std::logic_error);
+    EXPECT_THROW(invariants.log_saved(2, 1), std::logic_error);
 }
 
 TEST_F(InvariantsTest, CommittedEntriesStayOnAMajority) {
     commit_one();
     put_log(disks.at(4), {entry(1, 1)});
-    EXPECT_NO_THROW(invariants.log_saved(4));
+    EXPECT_NO_THROW(invariants.log_saved(4, 1));
     put_log(disks.at(1), {});
-    EXPECT_NO_THROW(invariants.log_saved(1));  // Three copies are left.
+    EXPECT_NO_THROW(invariants.log_saved(1, 1));  // Three copies are left.
     put_log(disks.at(2), {});
-    EXPECT_THROW(invariants.log_saved(2), std::logic_error);
+    EXPECT_THROW(invariants.log_saved(2, 1), std::logic_error);
 }
 
 TEST_F(InvariantsTest, CommitNeedsAMajority) {

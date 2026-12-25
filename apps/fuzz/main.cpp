@@ -96,13 +96,17 @@ int main(int argc, char** argv) {
         total.dropped += result.stats.dropped;
         total.duplicated += result.stats.duplicated;
         total.entries_overwritten += result.stats.entries_overwritten;
+        total.requests_answered += result.stats.requests_answered;
+        total.requests_unknown += result.stats.requests_unknown;
     }
 
     std::cout << options->count - failures << " of " << options->count << " seeds passed\n"
               << "leaders elected " << total.leaders << ", entries committed " << total.committed
               << ", entries overwritten " << total.entries_overwritten << "\ncrashes "
               << total.crashes << ", partitions " << total.partitions << ", messages dropped "
-              << total.dropped << ", duplicated " << total.duplicated << "\ntrace hash " << std::hex
-              << std::setw(16) << std::setfill('0') << combined_hash << '\n';
+              << total.dropped << ", duplicated " << total.duplicated
+              << "\nclient requests answered " << total.requests_answered << ", unknown "
+              << total.requests_unknown << "\ntrace hash " << std::hex << std::setw(16)
+              << std::setfill('0') << combined_hash << '\n';
     return failures == 0 ? 0 : 1;
 }

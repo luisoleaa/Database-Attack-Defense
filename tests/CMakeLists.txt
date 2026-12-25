@@ -17,6 +17,8 @@ add_executable(unit_tests
     replication_test.cpp
     invariants_test.cpp
     simulator_test.cpp
+    kv_test.cpp
+    linearizability_test.cpp
 )
 target_link_libraries(unit_tests PRIVATE sim project_warnings GTest::gtest_main)
 # Set by the asan preset. Keyed on the preset, not on the compiler flags, so

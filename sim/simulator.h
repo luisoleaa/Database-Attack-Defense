@@ -6,9 +6,13 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "check/linearizability.h"
+#include "kv/replica.h"
 #include "raft/node.h"
 #include "raft/random.h"
+#include "sim/client.h"
 #include "sim/disk.h"
 #include "sim/invariants.h"
 #include "sim/network.h"
@@ -39,9 +43,12 @@ struct Stats {
     std::uint64_t dropped = 0;
     std::uint64_t duplicated = 0;
     std::uint64_t entries_overwritten = 0;
+    std::uint64_t requests_answered = 0;
+    std::uint64_t requests_unknown = 0;  // The client gave up, or the run ended first.
 };
 
-// Five Raft nodes in one process, with a fake clock, network and disks. Everything
+// Five Raft nodes and their clients in one process, with a fake clock, network and
+// disks. Everything
 // that happens is decided by the seed.
 class Simulator {
   public:
@@ -61,12 +68,20 @@ class Simulator {
     // True if all nodes are running and have applied this command.
     bool applied_everywhere(const std::string& command) const;
 
+    // What each client asked for and saw. This is all the linearizability checker gets.
+    const std::vector<check::Observation>& history() const { return history_; }
+
     Stats stats() const;
     std::uint64_t trace_hash() const { return trace_.hash(); }
 
   private:
     bool chance(std::uint64_t out_of_1000);
     void change_partition();
+    void run_clients();
+    void send_request(const Client& client);
+    void handle_request(const Request& request);
+    void send_response(const Response& response);
+    void handle_response(const Response& response);
     void handle_output(raft::NodeId id, const raft::Output& output);
     void send(const raft::Message& message);
     std::uint64_t random_delay();
@@ -74,7 +89,6 @@ class Simulator {
     void restart(raft::NodeId id);
 
     std::uint64_t now_ = 0;
-    std::uint64_t next_command_ = 1;
     std::uint64_t max_entries_per_append_ = 0;  // Chosen by the seed. Small, to split up logs.
     raft::Random random_;
     Faults faults_;
@@ -86,7 +100,15 @@ class Simulator {
     std::map<raft::NodeId, Disk> disks_;                       // Survive crashes.
     std::map<raft::NodeId, std::optional<raft::Node>> nodes_;  // Empty while crashed.
     std::map<raft::NodeId, std::set<std::string>> applied_;    // Commands, by node.
+    std::map<raft::NodeId, kv::Replica> replicas_;  // Rebuilt from the log after a crash.
     Network network_;
+
+    std::vector<Client> clients_;
+    DelayQueue<Request> requests_;
+    DelayQueue<Response> responses_;
+    std::vector<check::Observation> history_;
+    std::uint64_t history_clock_ = 0;  // Gives every start and finish its own number.
+
     Invariants invariants_;
 };
 

@@ -12,6 +12,8 @@ add_library(project_warnings INTERFACE)
 target_compile_options(project_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
 
 add_subdirectory(raft)
+add_subdirectory(kv)
+add_subdirectory(check)
 add_subdirectory(sim)
 
 if(EMSCRIPTEN)

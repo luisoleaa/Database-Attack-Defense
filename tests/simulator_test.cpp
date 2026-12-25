@@ -20,6 +20,14 @@ TEST(Simulator, SameSeedGivesIdenticalTrace) {
     EXPECT_NE(run_seed(1).trace_hash, run_seed(2).trace_hash);
 }
 
+// Seeds that once failed. docs/bugs.md explains each one.
+TEST(Simulator, SeedsThatOnceFailedNowPass) {
+    for (const std::uint64_t seed : {8529U}) {
+        const RunResult result = run_seed(seed);
+        EXPECT_FALSE(result.failure.has_value()) << "seed " << seed << ": " << *result.failure;
+    }
+}
+
 // The full 10,000 seeds run in the fuzz program. This smaller set also runs under
 // the sanitizers.
 TEST(Simulator, SeedsPassAndFaultsReallyHappen) {
@@ -33,12 +41,16 @@ TEST(Simulator, SeedsPassAndFaultsReallyHappen) {
         total.dropped += result.stats.dropped;
         total.duplicated += result.stats.duplicated;
         total.entries_overwritten += result.stats.entries_overwritten;
+        total.requests_answered += result.stats.requests_answered;
+        total.requests_unknown += result.stats.requests_unknown;
     }
     EXPECT_GT(total.crashes, 0U);
     EXPECT_GT(total.partitions, 0U);
     EXPECT_GT(total.dropped, 0U);
     EXPECT_GT(total.duplicated, 0U);
     EXPECT_GT(total.entries_overwritten, 0U);
+    EXPECT_GT(total.requests_answered, 0U);
+    EXPECT_GT(total.requests_unknown, 0U);
 }
 
 }  // namespace sim
